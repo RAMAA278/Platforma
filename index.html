@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Jednostavna platform igra (izmijenjeno)</title>
+  <style>
+    html,body{height:100%;margin:0;background:#87ceeb;font-family:Arial,Helvetica,sans-serif}
+    #game{display:block;margin:20px auto;background:#7ec850;box-shadow:0 6px 18px rgba(0,0,0,0.25)}
+    .ui{width:800px;margin:0 auto;text-align:left;color:#fff}
+    .hud{display:flex;justify-content:space-between;padding:6px 10px;background:rgba(0,0,0,0.35);border-radius:6px}
+    .hint{font-size:13px;opacity:0.95}
+    .controls{font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="ui">
+    <div class="hud">
+      <div>Rezultat: <span id="score">0</span></div>
+      <div class="hint">Sakupljaj lopticu da dobiješ bod — pojavljuje se u desnoj polovini.</div>
+      <div class="controls">Kontrole: ← → ili A/D = kretanje, Space = skok</div>
+    </div>
+    <canvas id="game" width="800" height="450"></canvas>
+  </div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+// Gravitacija
+const gravity = 0.8;
+
+// Igrač (brži)
+const player = {
+  x: 60, y: H - 120, w: 34, h: 48,
+  vx: 0, vy: 0,
+  speed: 5.2,
+  jumpPower: 14,
+  onGround: false,
+  color: '#283593'
+};
+const playerStart = {x: player.x, y: player.y};
+
+// Platforme
+const platforms = [
+  {x:0, y:H-20, w:W, h:20},
+  {x:120, y:H-120, w:140, h:16},
+  {x:320, y:H-200, w:120, h:16},
+  {x:520, y:H-140, w:160, h:16},
+  {x:220, y:H-300, w:90, h:16}
+];
+
+// Loptica
+let ball = {x: 0, y:0, r: 12, collected:false, color:'#9c27b0', vx:0, vy:0};
+
+// Kontrole
+const keys = {left:false,right:false,jump:false};
+window.addEventListener('keydown', e => {
+  if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+  if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+  if(e.code === 'Space') keys.jump = true;
+});
+window.addEventListener('keyup', e => {
+  if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+  if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  if(e.code === 'Space') keys.jump = false;
+});
+
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+
+// Loptica se pojavljuje u desnoj polovini i ne blizu igrača
+function placeBallRandom(){
+  const minX = W/2 + 20;
+  const minDistance = 120;
+  let attempts = 0;
+  while(true){
+    attempts++;
+    ball.x = clamp(minX + Math.random()*(W-minX-20), minX, W-20);
+    ball.y = 100 + Math.random()*(H-180);
+    ball.vx = (Math.random()*2 - 1) * 1.2;
+    ball.vy = -Math.random()*2;
+    ball.collected = false;
+    const dx = (player.x + player.w/2) - ball.x;
+    const dy = (player.y + player.h/2) - ball.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if(dist >= minDistance || attempts > 10) break;
+  }
+}
+
+function resetPositions(){
+  player.x = playerStart.x;
+  player.y = playerStart.y;
+  player.vx = 0; player.vy = 0;
+  player.onGround = false;
+  placeBallRandom();
+}
+
+function rectVsRect(a,b){
+  return !(a.x + a.w < b.x || a.x > b.x + b.w || a.y + a.h < b.y || a.y > b.y + b.h);
+}
+
+let score = 0;
+
+function update(){
+  if(keys.left) player.vx = -player.speed;
+  else if(keys.right) player.vx = player.speed;
+  else player.vx = 0;
+
+  if(keys.jump && player.onGround){
+    player.vy = -player.jumpPower;
+    player.onGround = false;
+  }
+
+  player.vy += gravity;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  if(player.x < 0) player.x = 0;
+  if(player.x + player.w > W) player.x = W - player.w;
+
+  player.onGround = false;
+  for(let p of platforms){
+    if(rectVsRect(player,p)){
+      if(player.vy >= 0 && player.y + player.h - player.vy <= p.y + 5){
+        player.y = p.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      }
+    }
+  }
+
+  if(player.y > H + 200) resetPositions();
+
+  // Loptica gravitacija
+  if(!ball.collected){
+    ball.vy += gravity * 0.6;
+    ball.x += ball.vx;
+    ball.y += ball.vy;
+
+    if(ball.x - ball.r < 0){ball.x = ball.r; ball.vx *= -0.6;}
+    if(ball.x + ball.r > W){ball.x = W - ball.r; ball.vx *= -0.6;}
+    for(let p of platforms){
+      if(ball.y + ball.r >= p.y && ball.y + ball.r - ball.vy <= p.y &&
+         ball.x >= p.x - ball.r && ball.x <= p.x + p.w + ball.r){
+        ball.y = p.y - ball.r;
+        ball.vy *= -0.45;
+        ball.vx *= 0.98;
+      }
+    }
+    if(ball.y > H + 200) placeBallRandom();
+  }
+
+  const dx = (player.x + player.w/2) - ball.x;
+  const dy = (player.y + player.h/2) - ball.y;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+  if(dist < ball.r + player.w/2 && !ball.collected){
+    ball.collected = true;
+    score++;
+    document.getElementById('score').textContent = score;
+    setTimeout(()=>{ resetPositions(); }, 250);
+  }
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  for(let p of platforms){
+    ctx.fillStyle = '#6d4c41';
+    ctx.fillRect(p.x,p.y,p.w,p.h);
+  }
+
+  // Loptica
+  if(!ball.collected){
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+    ctx.fillStyle = ball.color;
+    ctx.fill();
+  }
+
+  // Igrač
+  ctx.fillStyle = player.color;
+  ctx.fillRect(player.x, player.y, player.w, player.h);
+}
+
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+resetPositions();
+loop();
+</script>
+</body>
